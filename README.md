@@ -1,6 +1,6 @@
 # Twitter Media Downloader
 
-A dark-themed web UI to download images and videos from any public X (Twitter) account as a ZIP file. Powered by [twitterapi.io](https://twitterapi.io).
+A dark-themed web UI to download images and videos from any public X (Twitter) account as a ZIP file.
 
 ![Dark UI with form, progress bar, and live download log](https://img.shields.io/badge/UI-Dark%20Theme-7c5cfc?style=flat-square) ![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?style=flat-square&logo=node.js) ![Railway Ready](https://img.shields.io/badge/Railway-Deploy%20Ready-0B0D0E?style=flat-square&logo=railway)
 
@@ -11,13 +11,18 @@ A dark-themed web UI to download images and videos from any public X (Twitter) a
 - Set a post limit (1–1000)
 - Live progress bar and per-file log streamed in real time
 - All files bundled into a single ZIP and downloaded to your browser
-- No login or Twitter developer account required — just a twitterapi.io API key
+- No login or Twitter developer account required — use a key for the selected read provider
 
 ## Getting Started
 
 ### 1. Get an API Key
 
-Sign up for free at [twitterapi.io](https://twitterapi.io). You get trial credits instantly with no credit card required. Pricing is $0.15 per 1,000 tweets fetched.
+[TwitterAPI.io](https://twitterapi.io/) has shut down (HTTP 410). Existing requests
+without a provider still select that host. To use the optional Blipbird reads,
+select Blipbird before entering a key issued by that service. Changing providers
+clears the key. Only enter keys on a deployment you trust: the server performs
+the lookup and timeline requests. Each lookup and page may incur charges before
+media filtering, even if no files match.
 
 ### 2. Run Locally
 
@@ -34,7 +39,8 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 | Field | Description |
 |---|---|
-| API Key | Your twitterapi.io key |
+| Read provider | Select the service that issued your key |
+| API Key | A key for that provider |
 | Twitter Username | e.g. `iam___smash` or `@iam___smash` |
 | Post Limit | How many recent posts to scan (max 1000) |
 | Media Type | Images only / Videos only / Both |
@@ -63,18 +69,17 @@ Browser → GET  /api/zip/:id      → streams ZIP of all downloaded files
 
 - Downloads are stored temporarily in `/tmp` on the server
 - ZIP is streamed directly to the browser and cleaned up immediately after
-- Free tier of twitterapi.io allows 1 request every 5 seconds; the server handles this automatically
+- Pagination retains the 5.5-second delay between requests
 
 ## Caveats
 
 - **Post limit vs media count**: one post can contain up to 4 images, so fetching 50 posts may yield 100+ files
 - **Railway ephemeral storage**: files live in `/tmp` and are deleted after the ZIP is served — this is intentional
-- **Rate limit**: on the free twitterapi.io tier, fetching 100 posts takes ~30 seconds due to the 5s/request limit. Upgrade to a paid tier for faster fetches
 - **Videos**: highest available bitrate MP4 is always selected
 
 ## Stack
 
 - **Backend**: Node.js, Express, Server-Sent Events
 - **Compression**: archiver (ZIP)
-- **Data**: twitterapi.io REST API
+- **Data**: TwitterAPI.io-compatible account and timeline reads
 - **Frontend**: Vanilla JS, no frameworks
