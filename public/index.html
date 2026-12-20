@@ -267,8 +267,15 @@
 
 <div class="card">
   <div class="field">
-    <label>API Key <span style="color:var(--muted);font-weight:400;text-transform:none">(twitterapi.io)</span></label>
-    <input id="apiKey" type="password" placeholder="new1_xxxxxxxxxxxxxxxx" autocomplete="off"/>
+    <label for="provider">Read provider</label>
+    <select id="provider">
+      <option value="twitterapi.io">TwitterAPI.io (retired)</option>
+      <option value="blipbird">Blipbird (paid reads)</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="apiKey">API key for the selected provider</label>
+    <input id="apiKey" type="password" placeholder="Enter a matching key" autocomplete="off"/>
   </div>
 
   <div class="field">
@@ -361,6 +368,11 @@ function hideError() {
   $('error-box').style.display = 'none';
 }
 
+$('provider').addEventListener('change', () => {
+  $('apiKey').value = '';
+  $('apiKey').focus();
+});
+
 async function startDownload() {
   hideError();
   const apiKey    = val('apiKey');
@@ -390,7 +402,7 @@ async function startDownload() {
     const res = await fetch('/api/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey, username, limit: parseInt(limit), mediaType }),
+      body: JSON.stringify({ provider: val('provider'), apiKey, username, limit: parseInt(limit), mediaType }),
     });
     const data = await res.json();
     if (!res.ok || data.error) {

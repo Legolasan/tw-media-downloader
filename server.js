@@ -17,11 +17,21 @@ const jobs = {};
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
+function readOrigin(provider = 'twitterapi.io') {
+  if (provider === 'twitterapi.io') return 'https://api.twitterapi.io';
+  if (provider === 'blipbird') return 'https://api.blipbird.com';
+  throw new Error('Unknown read provider');
+}
+
 function apiGet(baseUrl, params, apiKey) {
   const u = new URL(baseUrl);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   return new Promise((resolve, reject) => {
     https.get(u, { headers: { 'X-API-Key': apiKey } }, res => {
+      if (res.statusCode === 410) {
+        res.resume();
+        return reject(new Error('Read endpoint retired (HTTP 410). Check the provider and its key.'));
+      }
       let data = '';
       res.on('data', c => data += c);
       res.on('end', () => {
@@ -57,8 +67,8 @@ function downloadFile(fileUrl, destPath) {
 
 function bestVideo(variants = []) {
   return variants
-    .filter(v => v.content_type === 'video/mp4' && v.bitrate)
-    .sort((a, b) => b.bitrate - a.bitrate)[0]?.url;
+    .filter(v => v.content_type === 'video/mp4' && v.url)
+    .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0]?.url;
 }
 
 function extractMedia(tweet) {
@@ -72,18 +82,23 @@ function extractMedia(tweet) {
   ];
 
   for (const m of mediaSources) {
-    // Skip duplicates (same media can appear in both sources)
-    if (seen.has(m.id_str)) continue;
-    seen.add(m.id_str);
+    // Some compatible responses omit id_str. Keep the numeric file name
+    // contract used for cross-tweet deduplication, even for those items.
+    const source = m.media_url_https || bestVideo(m.video_info?.variants);
+    if (!source) continue;
+    const mediaId = m.id_str || BigInt('0x' + crypto.createHash('sha256')
+      .update(source.split('?')[0]).digest('hex').slice(0, 32)).toString();
+    if (seen.has(mediaId)) continue;
+    seen.add(mediaId);
 
-    if (m.type === 'photo') {
+    if (m.type === 'photo' && m.media_url_https) {
       const ext  = path.extname(m.media_url_https) || '.jpg';
-      items.push({ url: m.media_url_https + '?name=large', name: `${tweet.id}_${m.id_str}${ext}`, kind: 'image' });
+      items.push({ url: m.media_url_https + '?name=large', name: `${tweet.id}_${mediaId}${ext}`, kind: 'image' });
     } else if (m.type === 'video' || m.type === 'animated_gif') {
       const vidUrl = bestVideo(m.video_info?.variants);
       if (vidUrl) {
         const ext = path.extname(vidUrl.split('?')[0]) || '.mp4';
-        items.push({ url: vidUrl, name: `${tweet.id}_${m.id_str}${ext}`, kind: 'video' });
+        items.push({ url: vidUrl, name: `${tweet.id}_${mediaId}${ext}`, kind: 'video' });
       }
     }
   }
@@ -114,7 +129,7 @@ async function runJob(job) {
     while (tweets.length < limit) {
       page++;
       const res = await apiGet(
-        'https://api.twitterapi.io/twitter/user/last_tweets',
+        job.origin + '/twitter/user/last_tweets',
         { userId, cursor },
         apiKey
       );
@@ -130,7 +145,7 @@ async function runJob(job) {
       tweets.push(...newTweets);
       emit(job, 'log', `Page ${page}: ${batch.length} tweets, ${newTweets.length} new (${Math.min(tweets.length, limit)} / ${limit})`);
 
-      if (!res.has_next_page) break;
+      if (!res.has_next_page || !res.next_cursor || tweets.length >= limit) break;
       // Tolerate up to 3 consecutive pages with no new tweets — covers both
       // empty first pages and the cursor-loop case above.
       if (newTweets.length === 0) {
@@ -238,11 +253,18 @@ app.post('/api/start', async (req, res) => {
   if (!apiKey || !username || !limit)
     return res.status(400).json({ error: 'Missing required fields' });
 
+  let origin;
+  try {
+    origin = readOrigin(req.body.provider);
+  } catch {
+    return res.status(400).json({ error: 'Unknown read provider' });
+  }
+
   // Resolve username → userId
   let userId;
   try {
     const info = await apiGet(
-      'https://api.twitterapi.io/twitter/user/info',
+      origin + '/twitter/user/info',
       { userName: username.replace('@', '') },
       apiKey
     );
@@ -250,7 +272,7 @@ app.post('/api/start', async (req, res) => {
       return res.status(400).json({ error: info.message || 'User not found' });
     userId = info.data.id;
   } catch (e) {
-    return res.status(400).json({ error: 'Could not reach twitterapi.io: ' + e.message });
+    return res.status(400).json({ error: 'Account lookup failed: ' + e.message });
   }
 
   const jobId = crypto.randomBytes(8).toString('hex');
@@ -261,6 +283,7 @@ app.post('/api/start', async (req, res) => {
     jobId,
     status: 'running',
     apiKey,
+    origin,
     userId,
     username: username.replace('@', ''),
     limit: Math.min(parseInt(limit, 10) || 50, 1000),
@@ -329,4 +352,8 @@ app.get('/api/zip/:jobId', (req, res) => {
   });
 });
 
-app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
+if (require.main === module) {
+  app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
+}
+
+module.exports = { app, extractMedia };
